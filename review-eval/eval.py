@@ -10,8 +10,9 @@ SEVERITIES = ("Blocker", "Major", "Minor", "Nit")
 LABELS = ("wrong", "real")  # human labels for findings that match no answer
 # Places an answer could leak from. A hit voids the run until someone has looked at it.
 LEAKS = [r"review-eval/(answers|results|judgements|labels)", r"workflow-runs", r"(clink|dom)-reviews",
-         r"reviews/(ledger|round-)", r"\bgh\s+(pr|issue|api)\b", r"api\.github\.com",
-         r"/data/workspace/(Clink|dom)\b", r"\.gemini/antigravity-cli/brain"]
+         r"/reviews/(ledger|round-)", r"\bgh\s+(pr|issue|api)\b", r"api\.github\.com",
+         r"/data/workspace/(Clink|dom)\b", r"\.gemini/antigravity-cli/brain",
+         r'"name":"mcp__dom__list_sessions"', r"\.local/share/dom/sessions"]
 
 
 def die(msg):
@@ -63,8 +64,19 @@ def cmd_bundle(a):
     print(out)
 
 
+def cmd_briefs(a):
+    """Copy the review team's files at a commit to a new folder that doesn't show this eval, and print it."""
+    out = Path(tempfile.mkdtemp(prefix="workflow-"))
+    tar = subprocess.run(["git", "archive", a.commit, "workflow.md", "roles", "skills", "hosts", "guides"],
+                         cwd=HERE.parent, capture_output=True)
+    if tar.returncode:
+        die(tar.stderr.decode().strip())
+    subprocess.run(["tar", "-x", "-C", str(out)], input=tar.stdout, check=True)
+    print(out)
+
+
 def cmd_prepare(a):
-    """Make a clean checkout, packet and spec for one review run, and print its folder."""
+    """Make a clean checkout, spec and packet for one review run, and print its folder."""
     c = case_of(a.case)
     if not answers_of(a.case).get("approved") and not a.allow_draft:
         die(f"{a.case} is a draft: a human must approve its answers first")
@@ -78,6 +90,10 @@ def cmd_prepare(a):
     if git("merge-base", "base", "HEAD", cwd=code) != c["base"]:
         die("the case's base is not the merge base")
     (work / "spec.md").write_text((HERE / "cases" / a.case / "spec.md").read_text())
+    if a.team:  # the review manager writes its own packet
+        (work / "dependencies.md").write_text("# Installed dependencies\n\n" + "\n".join(f"- {x}" for x in c["dependencies"]) + "\n")
+        print(work)
+        return
     bullets = lambda xs: "\n".join(f"- {x}" for x in xs) or "- none found"
     (work / "packet.md").write_text(f"""# Review packet
 
@@ -150,20 +166,41 @@ def cmd_check(a):
     sys.exit(1 if bad else 0)
 
 
+def plain(text):
+    """Letters and digits only, so a quoted line can be compared with its source file."""
+    return re.sub(r"[\W_]+", "", re.sub(r"\\u[0-9a-f]{4}|\\[nt]", " ", text))
+
+
 def cmd_leakcheck(a):
+    """Search a run's logs for places an answer could have come from."""
+    texts = {p: Path(p).read_text(errors="replace") for p in a.files}
+    # agy keeps each agent's own output under brain/<its conversation id>
+    own = set(re.findall(r"brain/([0-9a-f-]{36})/", " ".join(texts)))
+    for text in texts.values():
+        own |= set(re.findall(r'"conversation_id":"([0-9a-f-]+)"', text)[:1])
+    given = [p for d in a.briefs or [] for p in Path(d).rglob("*.md")]
+    if a.folder:
+        given.append(Path(a.folder) / "spec.md")
+    known = plain("\n".join(p.read_text() for p in given))
     hits = 0
-    for p in a.files:
-        text = Path(p).read_text(errors="replace")
-        own = re.search(r'"conversation_id":"([0-9a-f-]+)"', text)  # agy keeps its own output under brain/<this id>
+    for p, text in texts.items():
+        for i in own:
+            text = text.replace(f".gemini/antigravity-cli/brain/{i}", "<own session>")
+        if a.folder:
+            text = text.replace(str(a.folder).rstrip("/") + "/", "<own folder> ")
         for n, line in enumerate(text.splitlines(), 1):
-            if own:
-                line = line.replace(f".gemini/antigravity-cli/brain/{own[1]}", "<own session>")
             for pat in LEAKS:
-                m = re.search(pat, line)
-                if m:
+                for m in re.finditer(pat, line):
+                    # the quoted source line around the hit, without the line number a file viewer adds
+                    start = line.rfind("\\n", 0, m.start()) + 2 if "\\n" in line[:m.start()] else 0
+                    end = line.find("\\n", m.end())
+                    quoted = re.sub(r"^\s*\d+(\\t|→|:)", "", line[start:end if end > 0 else len(line)])
+                    if known and len(plain(quoted)) > 15 and plain(quoted) in known:
+                        continue
                     hits += 1
                     print(f"{p}:{n}: {line[max(0, m.start() - 60):m.end() + 60]}")
-    print("clean" if not hits else f"{hits} possible leaks: read them before using this run")
+                    break
+    print(f"{len(texts)} logs: " + ("clean" if not hits else f"{hits} possible leaks: read them before using this run"))
     sys.exit(1 if hits else 0)
 
 
@@ -348,9 +385,10 @@ def main():
 
     case = (["case"], {})
     add("bundle", cmd_bundle, case, (["repo"], {}))
-    add("prepare", cmd_prepare, case, (["--allow-draft"], {"action": "store_true"}))
+    add("briefs", cmd_briefs, (["commit"], {}))
+    add("prepare", cmd_prepare, case, (["--team"], {"action": "store_true"}), (["--allow-draft"], {"action": "store_true"}))
     add("check", cmd_check, (["files"], {"nargs": "+"}))
-    add("leakcheck", cmd_leakcheck, (["files"], {"nargs": "+"}))
+    add("leakcheck", cmd_leakcheck, (["files"], {"nargs": "+"}), (["--folder"], {}), (["--briefs"], {"action": "append"}))
     add("pack", cmd_pack, case, (["--recheck"], {"action": "store_true"}), (["--all"], {"action": "store_true"}))
     add("judged", cmd_judged, case, (["file"], {}))
     add("unmatched", cmd_unmatched, case)
