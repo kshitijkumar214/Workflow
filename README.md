@@ -23,6 +23,7 @@ Install the plugin in the tool you use. Each supported tool (a *host*) has its o
 
 - Claude Code: [hosts/claude-code/host.md](hosts/claude-code/host.md)
 - Antigravity (Gemini): [hosts/antigravity/host.md](hosts/antigravity/host.md)
+- bb (each role in its own thread, any model family): [hosts/bb/host.md](hosts/bb/host.md)
 
 Then start a workflow from a session:
 
@@ -33,6 +34,7 @@ Then start a workflow from a session:
 | Take an issue to a PR | `/workflow:engineering`, then give it the issue and a run folder |
 | Review a PR, branch or ref | `/workflow:review <PR#|branch|ref>`; run it again on the same target for the next round |
 | Map a PR or diff visually | `/workflow:pr-map [PR#|branch|ref]` (interactive HTML flowcharts + diff snippets) |
+| Check a shipped PR with a second review | `/workflow:shadow-review <run-folder> <PR#>` (after peer review) |
 | Audit a completed run for learnings | `/workflow:blackbox <run-folder> [PR#]` (start in a fresh session after merge) |
 | Get a visual explanation | `/workflow:show-me` |
 
@@ -51,7 +53,7 @@ The product-owner role needs the `grilling` and `to-spec` skills installed. It w
 
 **Loops have limits:** plan review stops after 3 council rounds and code review asks you before going past 5 rounds. Code review ends once no Blocker, Major or Design finding is open in the ledger.
 
-**Run artifacts** live in a run folder you choose (`requirements.md`, `plan.md`, `decisions.md`, `reviews/round-<n>.md`, `reviews/ledger.md`, `pr-map.html`, and optionally `blackbox.md`). They aren't committed unless you ask.
+**Run artifacts** live in a run folder you choose (`requirements.md`, `plan.md`, `decisions.md`, `reviews/round-<n>.md`, `reviews/ledger.md`, `pr-map.html`, and optionally `blackbox.md` and `shadow/`). They aren't committed unless you ask.
 
 **Default models:** the most capable model for architect, council-arch and the Review team, a mid-tier model for developer, with council-arch on a different model family where the host has one. Each host's `host.md` names the models. You can override them per run.
 
@@ -61,7 +63,7 @@ The product-owner role needs the `grilling` and `to-spec` skills installed. It w
 workflow.md          workflow definitions and shared rules
 roles/               one instruction file per role
 skills/              entry-point skills that start each workflow
-hosts/               one folder per tool the workflows run in (Claude Code, Antigravity): install, agents, models
+hosts/               one folder per tool the workflows run in (Claude Code, Antigravity, bb): install, agents, models
 guides/              shared guides roles read, such as the planning lens
 .claude-plugin/      Claude Code plugin and marketplace manifests
 .antigravity-plugin/ Antigravity plugin manifest
