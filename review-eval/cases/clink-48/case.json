@@ -1,0 +1,18 @@
+{
+  "case": "clink-48",
+  "project": "Clink",
+  "base": "eb76fabff847a2f284beffe92d20288c0744f1b1",
+  "head": "19dbfb2d21490c0866d7de4d76e4fc66685c8d97",
+  "dependencies": [
+    "SQLDelight 2.4.1: /data/home/.gradle/caches/modules-2/files-2.1/app.cash.sqldelight",
+    "Android SDK: /data/home/Android/Sdk (run Gradle as `ANDROID_HOME=/data/home/Android/Sdk flock /data/tmp/gradle.lock bash ./gradlew --no-daemon`: the machine has room for one build at a time)"
+  ],
+  "standards": [
+    "AGENTS.md",
+    "README.md"
+  ],
+  "tool_enforced": [
+    "Kotlin compiler errors; no linter or formatter is configured"
+  ],
+  "excluded": []
+}

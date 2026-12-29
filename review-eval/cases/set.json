@@ -1,0 +1,17 @@
+{
+  "version": "v2",
+  "cases": [
+    "clink-32",
+    "clink-48",
+    "clink-50",
+    "clink-52",
+    "clink-54",
+    "clink-55",
+    "clink-56",
+    "dom-11",
+    "dom-13",
+    "dom-14",
+    "dom-17",
+    "dom-21"
+  ]
+}
