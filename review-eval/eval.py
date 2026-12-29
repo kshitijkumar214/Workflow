@@ -353,8 +353,8 @@ def cmd_label(a):
 
 # --- scoring ---------------------------------------------------------------
 
-def team_score(version, team, axes, split):
-    """Score a team (one setup, or several joined with +) on every combination of its saved runs."""
+def team_score(version, team, axes, split, n_runs):
+    """Score a team (one setup, or several joined with +) on every combination of runs 1 to n_runs."""
     members = team.split("+")
     cases = [c for c in load(HERE / "cases" / "set.json")["cases"]
              if answers_of(c).get("approved") and answers_of(c)["split"] == split]
@@ -364,7 +364,10 @@ def team_score(version, team, axes, split):
     for s in sorted(set(members)):
         for c in cases:
             v, l = verdicts(c), labels(c)
-            for r in results(version, s, c):
+            saved = [r for r in results(version, s, c) if r.get("run") in range(1, n_runs + 1)]
+            if len(saved) < n_runs:
+                die(f"{version}/{s} has {len(saved)} of runs 1-{n_runs} for {c}: run the rest, or lower --runs")
+            for r in saved:
                 if problems(r):
                     die(f"{version}/{s}/{c}/run-{r.get('run')}: {'; '.join(problems(r))}")
                 ks = [key(r, i) for i in range(len(r["findings"]))]
@@ -374,12 +377,7 @@ def team_score(version, team, axes, split):
                 loose = [k for k in ks if not v[k]]
                 waiting += sum(k not in l for k in loose)
                 runs[s, r["run"], c] = ({b for k in ks for b in v[k]}, sum(l.get(k) == "wrong" for k in loose))
-    numbers = {}
-    for s in set(members):
-        per_case = [{n for (x, n, y) in runs if x == s and y == c} for c in cases]
-        numbers[s] = sorted(set.intersection(*per_case))
-        if len(set(map(frozenset, per_case))) > 1:
-            die(f"{version}/{s} does not have the same runs for every {split} case")
+    numbers = {s: range(1, n_runs + 1) for s in members}
     if len(set(members)) == 1:
         combos = [[(members[0], n) for n in ns] for ns in itertools.combinations(numbers[members[0]], len(members))]
     elif len(set(members)) == len(members):
@@ -387,7 +385,7 @@ def team_score(version, team, axes, split):
     else:
         die("a team is one setup repeated, or all different setups")
     if not combos:
-        die(f"{version}/{team} needs more runs")
+        die(f"{version}/{team} pairs a reviewer with itself, so it needs --runs {len(members)} or more")
     bugs = [(c, b) for c in cases for b in answers_of(c)["bugs"] if set(b["kinds"]) & set(axes)]
     caught = [{(c, b["id"]) for c, b in bugs if any(b["id"] in runs[s, n, c][0] for s, n in combo)} for combo in combos]
     alarms = [sum(runs[s, n, c][1] for s, n in combo for c in cases) / len(cases) for combo in combos]
@@ -409,7 +407,7 @@ def show(s):
         print(f"  Not final: {s['waiting']} unmatched findings still need a human label")
 
 
-def verdict(old, new):
+def verdict(old, new, n_runs):
     """Better or worse only if the move is at least one bug and bigger than the baseline's own spread."""
     spread = lambda xs: max(xs) - min(xs)
     d = statistics.mean(new["caught"]) - statistics.mean(old["caught"])
@@ -418,29 +416,28 @@ def verdict(old, new):
     louder = lambda x: x >= 0.5 and x > spread(old["alarms"])
     if old["waiting"] or new["waiting"]:
         return "NOT FINAL: label the unmatched findings first"
-    if old["samples"] < 3 or new["samples"] < 3:
-        return "NOT FINAL: each side needs 3 samples to know what luck looks like"
+    early = "" if n_runs >= 3 else f"EARLY ({n_runs} run{'s' * (n_runs > 1)} per PR, so this may be luck) - "
     if up(-d):
-        return "WORSE: it catches fewer bugs"
+        return early + "WORSE: it catches fewer bugs"
     if up(d):
-        return "MIXED: it catches more bugs but raises more false alarms" if louder(f) else "BETTER: it catches more bugs"
+        return early + ("MIXED: it catches more bugs but raises more false alarms" if louder(f) else "BETTER: it catches more bugs")
     if louder(f):
-        return "WORSE: about the same bugs, more false alarms"
-    return "BETTER: about the same bugs, fewer false alarms" if louder(-f) else "NO CLEAR DIFFERENCE"
+        return early + "WORSE: about the same bugs, more false alarms"
+    return early + ("BETTER: about the same bugs, fewer false alarms" if louder(-f) else "NO CLEAR DIFFERENCE")
 
 
 def cmd_score(a):
     split_name = lambda x: x.split("/", 1) if "/" in x else ("team", x)
     teams = [split_name(t) for t in [a.team] + ([a.vs] if a.vs else [])]
     axes = set().union(*(AXES if v == "team" else axes_of(t) for v, t in teams))
-    scores = [team_score(v, t, axes, a.split) for v, t in teams]
+    scores = [team_score(v, t, axes, a.split, a.runs) for v, t in teams]
     for s in scores:
         show(s)
     print("\nHow often each bug was caught:")
     for c, b in scores[0]["bugs"]:
         print(f"  {c} {b['id']}: " + "  vs  ".join(f"{s['rate'][c, b['id']]:.0%}" for s in scores) + f"  {b['title']}")
     if a.vs:
-        print(f"\n{scores[0]['name']} against {scores[1]['name']}: {verdict(scores[1], scores[0])}")
+        print(f"\n{scores[0]['name']} against {scores[1]['name']}: {verdict(scores[1], scores[0], a.runs)}")
 
 
 def main():
@@ -468,7 +465,8 @@ def main():
     add("unmatched", cmd_unmatched, case)
     add("label", cmd_label, case, (["label"], {"choices": LABELS}), (["ids"], {"nargs": "+"}))
     add("score", cmd_score, (["team"], {}), (["--vs"], {}),
-        (["--split"], {"choices": ("practice", "final"), "default": "practice"}))
+        (["--split"], {"choices": ("practice", "final"), "default": "practice"}),
+        (["--runs"], {"type": int, "default": 3, "choices": range(1, 10), "metavar": "N", "help": "runs per PR to score (default 3)"}))
     a = p.parse_args()
     a.fn(a)
 

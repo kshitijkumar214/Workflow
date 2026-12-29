@@ -7,7 +7,7 @@ Measures how well the Review team finds known bugs, so a change to it can be cal
 - `~/.local/share/review-eval/` (or `$REVIEW_EVAL_DATA`), never in this repo: `answers/`, `repos/`, `results/`, `teams/`, `reviewers/`, `judgements/` and `labels/`.
 
 ## Rules
-1. **A human approves** every case's answers, and every batch of reviews before it starts. Say how many reviewer runs it is.
+1. **A human approves** every case's answers, and every batch of reviews before it starts. The human also picks the number of runs per case. The default is 3. Fewer cost less but make luck harder to rule out. Say how many reviewer or team runs that makes in all.
 2. **Reviewers never learn that this is a test.** Never give them the answers, the case type, this folder, or a finding from another run.
 3. **Change one thing at a time**: the review team's files, or the model. Keep the judge, cases and effort the same.
 4. **Round 1 only.** Later rounds depend on the fixes made, so they aren't comparable.
@@ -40,7 +40,7 @@ python3 eval.py reviewer correctness-neon --axes correctness --model agy/gemini-
 A name can't be reused once it has results.
 
 ## Run one reviewer on one case
-Do this for runs 1, 2 and 3. `<version>` is the short commit of the Workflow repo whose briefs are used, and `<briefs>` is the folder printed by `python3 eval.py briefs <version>`.
+Do this once per run, numbered from 1. `<version>` is the short commit of the Workflow repo whose briefs are used, and `<briefs>` is the folder printed by `python3 eval.py briefs <version>`.
 
 1. `python3 eval.py prepare <case>` prints a new folder holding `code/`, `packet.md` and `spec.md`. Use a new folder for every run.
 2. Start a fresh reviewer with the reviewer's model and effort, working in `code/`. Its prompt is:
@@ -63,7 +63,7 @@ Do this for runs 1, 2 and 3. `<version>` is the short commit of the Workflow rep
    Then run `python3 eval.py check <file>`. Delete the run's folder.
 
 ## Run the whole team on one case
-Do this for runs 1, 2 and 3 of each team. `<briefs>` is the folder printed by `python3 eval.py briefs <team>`. It differs from a single reviewer only in these steps:
+Do this once per run of each team, numbered from 1. `<briefs>` is the folder printed by `python3 eval.py briefs <team>`. It differs from a single reviewer only in these steps:
 
 1. `python3 eval.py prepare <case> --team` prints a new folder holding `code/`, `spec.md` and `dependencies.md`. The manager writes its own packet, as in a real review.
 2. Start one review manager through dom as in step 3 above, with the `manager` model and `allow_delegation` in `teams/<team>.json`, and `cwd` set to `<folder>`, so that it can write its report there. Its prompt is the same for every team:
@@ -95,7 +95,9 @@ python3 eval.py score <version>/correctness-opus                                
 python3 eval.py score <version>/correctness-opus+correctness-opus                  # two looks, same family
 python3 eval.py score <version>/correctness-opus+correctness-neon --vs <version>/correctness-opus+correctness-opus
 ```
-- A pair is scored from saved single runs, so it needs no new reviews.
+- `--runs N` scores runs 1 to N of every case (default 3), and refuses if one is missing. Below 3 the verdict is marked `EARLY`. To firm it up later, add the missing runs and score again with a higher N; the earlier runs still count.
+- Decide before looking at a score when you will add runs, and add them for every case and both sides.
+- A pair is scored from saved single runs, so it needs no new reviews. The same reviewer twice needs at least 2 runs.
 - Compare a team with a team. Against a single reviewer the score is unfair, because it counts the bugs of every axis.
 - Problems in `also_valid` count neither for nor against a reviewer.
 - "Better" or "worse" needs a move of at least one bug that is also larger than the spread between the baseline's own runs. For false alarms it is 0.5 per PR.
