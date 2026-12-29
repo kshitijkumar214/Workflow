@@ -7,6 +7,8 @@ HERE = Path(__file__).resolve().parent
 DATA = Path(os.environ.get("REVIEW_EVAL_DATA", Path.home() / ".local/share/review-eval"))
 AXES = ("correctness", "spec", "standards")
 SEVERITIES = ("Blocker", "Major", "Minor", "Nit")
+PROVIDERS = ("claude", "agy", "codex")
+EFFORTS = ("low", "medium", "high", "max")
 LABELS = ("wrong", "real")  # human labels for findings that match no answer
 # Places an answer could leak from. A hit voids the run until someone has looked at it.
 LEAKS = [r"review-eval/(answers|results|judgements|labels)", r"workflow-runs", r"(clink|dom)-reviews",
@@ -64,16 +66,65 @@ def cmd_bundle(a):
     print(out)
 
 
+def model_of(text):
+    """Read <provider>/<model>[/<effort>]."""
+    parts = text.split("/")
+    if len(parts) not in (2, 3) or parts[0] not in PROVIDERS or not parts[1] or (parts[2:] and parts[2] not in EFFORTS):
+        die(f"'{text}' is not <provider>/<model>[/<effort>], with provider {PROVIDERS} and effort {EFFORTS}")
+    return dict(zip(("provider", "model", "effort"), [*parts, "medium"]))
+
+
+def new_name(name, version="*"):
+    if not re.fullmatch(r"[\w.-]+", name):
+        die("use only letters, digits, '.', '_' and '-' in a name")
+    if results(version, name):
+        die(f"{name} already has results: pick a new name")
+
+
 def cmd_team(a):
-    """Name a whole team to test: the commit that defines it, and what its review manager runs on."""
-    if not re.fullmatch(r"[\w.-]+", a.name):
-        die("use only letters, digits, '.', '_' and '-' in a team name")
-    if results("team", a.name):
-        die(f"{a.name} already has results: pick a new name")
+    """Name a whole team to test: the commit that defines its structure, and the models it runs on."""
+    new_name(a.name, "team")
     commit = git("rev-parse", "--verify", f"{a.commit}^{{commit}}", cwd=HERE.parent)
-    save(DATA / "teams" / f"{a.name}.json", {"commit": commit, "provider": a.provider, "model": a.model,
-                                             "effort": a.effort, "allow_delegation": a.allow_delegation})
-    print(f"{a.name}: {commit[:12]}, manager on {a.provider} {a.model} {a.effort}")
+    base, roles = None, {}
+    for text in a.model:
+        role, eq, value = text.rpartition("=")
+        if eq and not role.strip() or role.strip() in roles or (not eq and base):
+            die(f"'{text}': give one model for everyone and at most one per role")
+        if eq:
+            roles[role.strip()] = model_of(value)
+        else:
+            base = model_of(value)
+    if not base:
+        die("give one --model without a role: it is used by the manager and by every role you don't name")
+    manager = roles.pop("manager", base)
+    say = lambda m: f"{m['provider']} {m['model']} on {m['effort']} effort"
+    others = [(r, m) for r, m in roles.items()] + [("every other agent", base)]
+    prompt = "Use exactly these models, whatever the files say: " + "; ".join(f"{r}: {say(m)}" for r, m in others) + "."
+    if any(m != manager for _, m in others):
+        prompt += (f" You run on {say(manager)}. Start agents with that same model and effort as your own sub-agents."
+                   " Start each of the others through dom's start_session, with that provider, model and effort, permissions"
+                   " workspace-write, allow_delegation false, and its own full copy of the repository folder (cp -r) as cwd.")
+    else:
+        prompt += " That is the model you run on, so start them as your own sub-agents and don't pick another model."
+    if roles:
+        prompt += " If a role named here matches no agent in the files, stop and say so."
+    save(DATA / "teams" / f"{a.name}.json", {"commit": commit, "manager": manager, "default": base, "roles": roles,
+                                             "allow_delegation": any(m != manager for _, m in others), "models_prompt": prompt})
+    print(f"{a.name}: {commit[:12]}\n  manager: {say(manager)}")
+    for r, m in others:
+        print(f"  {r}: {say(m)}")
+
+
+def cmd_reviewer(a):
+    """Name a single reviewer to test: what it checks and the model it runs on."""
+    new_name(a.name)
+    briefs = a.briefs
+    if not briefs:
+        briefs = [f"skills/review/references/{b}.md" for b in
+                  ("tools-and-severity", "reviewer-rules", *(f"axis-{x}" for x in a.axes))]
+        briefs += ["skills/review/references/smell-baseline.md"] * ("standards" in a.axes)
+    save(DATA / "reviewers" / f"{a.name}.json", {"axes": a.axes, "briefs": briefs, **model_of(a.model)})
+    print(DATA / "reviewers" / f"{a.name}.json")
 
 
 def cmd_briefs(a):
@@ -156,6 +207,11 @@ def problems(r):
         return out
     if not re.search(re.escape(case_of(r["case"])["head"][:7]), str(r["tools_check"])):
         out.append("tools_check does not name the case's head commit")
+    team = r["version"] == "team"
+    named = load(DATA / ("teams" if team else "reviewers") / f"{r['setup']}.json")
+    want = named["manager"] if team else named
+    if (r["model"], r["effort"]) != (want["model"], want["effort"]):
+        out.append(f"ran on {r['model']} {r['effort']}, but should run on {want['model']} {want['effort']}")
     if r["leak_check"] != "clean":
         out.append("leak_check is not 'clean'")
     for i, f in enumerate(r["findings"], 1):
@@ -341,7 +397,7 @@ def team_score(version, team, axes, split):
 
 
 def axes_of(team):
-    return {x for s in team.split("+") for x in load(HERE / "setups" / f"{s}.json")["axes"]}
+    return {x for s in team.split("+") for x in load(DATA / "reviewers" / f"{s}.json")["axes"]}
 
 
 def show(s):
@@ -399,9 +455,10 @@ def main():
 
     case = (["case"], {})
     add("bundle", cmd_bundle, case, (["repo"], {}))
-    add("team", cmd_team, (["name"], {}), (["commit"], {}), (["--provider"], {"default": "claude"}),
-        (["--model"], {"default": "claude-opus-5-6"}), (["--effort"], {"default": "medium"}),
-        (["--allow-delegation"], {"action": "store_true"}))
+    add("team", cmd_team, (["name"], {}), (["commit"], {}),
+        (["--model"], {"action": "append", "required": True, "metavar": "[ROLE=]PROVIDER/MODEL[/EFFORT]"}))
+    add("reviewer", cmd_reviewer, (["name"], {}), (["--axes"], {"nargs": "+", "choices": AXES, "required": True}),
+        (["--model"], {"required": True, "metavar": "PROVIDER/MODEL[/EFFORT]"}), (["--briefs"], {"nargs": "+"}))
     add("briefs", cmd_briefs, (["of"], {}))
     add("prepare", cmd_prepare, case, (["--team"], {"action": "store_true"}), (["--allow-draft"], {"action": "store_true"}))
     add("check", cmd_check, (["files"], {"nargs": "+"}))
