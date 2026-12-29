@@ -6,11 +6,13 @@ Install the plugin as in `hosts/claude-code/host.md`; bb's Claude Code threads l
 Codex threads don't load plugins. They read the role files by the absolute paths in their brief.
 
 #### Run folder
-Default to `~/workflow-runs/<run-slug>/` unless the human names one. It sits outside the repo so it survives when bb removes a worktree, and every thread can read it.
+Run in a bb worktree, never the project's main checkout: if `git rev-parse --git-dir` and `git rev-parse --git-common-dir` print the same path, stop and ask the human to start the run in a new worktree thread.
+Default to `<workspace>/.workflow-runs/<run-slug>/` unless the human names one, and add `.workflow-runs/` to `.git/info/exclude`. Role threads, including Codex ones, can write only inside the workspace.
 
 #### Role agents
 - Start each role as a bb child thread in your own environment, so every role works on the same checkout and branch:
-  `bb thread spawn --parent-self --project "$BB_PROJECT_ID" --environment "$BB_ENVIRONMENT_ID" --provider <provider> --model <model> --reasoning-level <effort> --permission-mode full --title "<run-slug>: <role>" --prompt-file <brief file>`
+  `bb thread spawn --parent-self --project "$BB_PROJECT_ID" --environment "$BB_ENVIRONMENT_ID" --provider <provider> --model <model> --reasoning-level <effort> --title "<run-slug>: <role>" --prompt-file <brief file>`
+  Don't pass `--permission-mode`: each role inherits yours, so it gets no more access than you have.
   The brief is: "You are the <Role> in a workflow run. Read your role file first and follow it, along with the "Common instructions" and "Engineering" sections of workflow.md (for the review manager, only the "Run folder and tool failures" and "Review" sections). Read `<plugin root>/hosts/bb/host.md` for how to start sub-agents." followed by the absolute paths the step gives it.
 - Write each role's thread ID, provider, model and effort to `<run folder>/sessions.md` when you start it. Never start a second thread for a role that already has one.
 - Message a kept role with `bb thread tell <thread-id> --message-file <file>`. bb wakes you when it replies; don't poll. Read a reply with `bb thread output <thread-id>`.

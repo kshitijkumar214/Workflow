@@ -7,7 +7,7 @@ description: "After an Engineering run's PR has been peer-reviewed, run bb Pipel
 
 You run this in a bb thread on the human's request, after an Engineering run. It answers one question: did the workflow's own review catch, before the PR, the issues worth fixing? It uses two sources: a fresh Pipeline pair-review of the shipped code, and the human peer reviewers' comments on the PR.
 
-The plugin root is two folders up from this skill's folder. Inputs: the run folder and the PR number. Ask for whichever is missing. Write everything to `<run folder>/shadow/`. Never edit code, push, or post to the PR.
+The plugin root is two folders up from this skill's folder. Inputs: the run folder and the PR number. Ask for whichever is missing. Run in the same bb environment as the run, since the run folder lives in its workspace; if the run folder isn't inside your workspace, ask the human to start this in that environment. Write everything to `<run folder>/shadow/`. Never edit code, push, or post to the PR. Don't pass `--permission-mode` to any thread you start.
 
 ## 1. Pin the shipped commit
 
@@ -35,7 +35,7 @@ Write the PR number, base SHA and shipped SHA at the top of `shadow/pins.md`.
   `bash <pair-review dir>/render-review-prompt 'git diff <base>...<shipped SHA>, in <run folder>/shadow/worktree' --settled <run folder>/shadow/settled.txt > <run folder>/shadow/prompt.txt`
   The reviewers get this prompt and nothing else: no issue, ledger, plan or peer comments.
 - **Run:** start both passes at once, each as a fresh thread:
-  `bb thread spawn --parent-self --project "$BB_PROJECT_ID" --environment <run folder>/shadow/worktree --provider <provider> --model <model> --reasoning-level <level> [--service-tier <tier>] --permission-mode full --title "shadow PR <n>: reviewer <1|2>" --prompt-file <run folder>/shadow/prompt.txt`
+  `bb thread spawn --parent-self --project "$BB_PROJECT_ID" --environment <run folder>/shadow/worktree --provider <provider> --model <model> --reasoning-level <level> [--service-tier <tier>] --title "shadow PR <n>: reviewer <1|2>" --prompt-file <run folder>/shadow/prompt.txt`
   bb wakes you when each one ends. Don't poll. Save each reply verbatim (`bb thread output <id>`) to `shadow/reviewer-1.md` and `shadow/reviewer-2.md`. If a pass fails or returns no findings list, say so in `pins.md` and stop; never report it as clean.
 
 ## 3. Collect the peer review
@@ -67,7 +67,7 @@ and this task:
    - counts of `MISSED` by severity, across both sources with duplicates merged
    - the count of `ALREADY RAISED` items whose reason doesn't hold
    - a final line: `VERDICT: SHIPPED CLEAN` (no `MISSED` Blocker or Major, and no failed reason behind a Blocker or Major) or `VERDICT: ESCAPES (<n> Blocker, <n> Major)`.
-4. Append one row to `<parent of run folder>/scorecard.md`, adding the header if the file is new:
+4. Append one row to `~/.bb/thread-storage/workflow-scorecard/scorecard.md`, adding the header if the file is new, and copy `comparison.md` there as `<run-slug>.md`. That folder outlives the worktree:
    `| run | PR | shipped SHA | shadow missed B/M/m/n | peer missed B/M/m/n | weak reasons | review rounds | verdict |`
 5. Never edit code. If a tool fails, write `TOOL FAILURE: ...` at the top instead of a verdict.
 
@@ -76,4 +76,4 @@ and this task:
 Remove the worktree (`git worktree remove <run folder>/shadow/worktree`). Give the human:
 - the verdict line
 - the `MISSED` Blocker and Major items, one line each
-- links to `comparison.md` and `scorecard.md`
+- links to the copied comparison and `scorecard.md`
