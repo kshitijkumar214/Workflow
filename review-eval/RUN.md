@@ -4,8 +4,8 @@ Measures how well the Review team finds known bugs, so a change to it can be cal
 
 ## What is where
 - `cases/<id>/`: the code to review (`case.json`) and what it was meant to do (`spec.md`). `cases/set.json` names the set's version.
-- `setups/<name>.json`: who reviews: one reviewer (`correctness-opus`) or the whole team (`team-opus`), with its model and effort.
-- `~/.local/share/review-eval/` (or `$REVIEW_EVAL_DATA`), never in this repo: `answers/`, `repos/`, `results/`, `judgements/` and `labels/`.
+- `setups/<name>.json`: one single reviewer: its briefs, model and effort. Whole teams aren't listed here: you name them when you compare them.
+- `~/.local/share/review-eval/` (or `$REVIEW_EVAL_DATA`), never in this repo: `answers/`, `repos/`, `results/`, `teams/`, `judgements/` and `labels/`.
 
 ## Rules
 1. **A human approves** every case's answers, and every batch of reviews before it starts. Say how many reviewer runs it is.
@@ -15,16 +15,23 @@ Measures how well the Review team finds known bugs, so a change to it can be cal
 5. **Never drop or repeat a run because of its score.** Repeat only a run that failed or leaked, and say so.
 
 ## Choose what to run
-| Question | Run |
-|---|---|
-| Is the review team better after my change? | The whole team, at the old and the new commit |
-| Which model should the team use? | The whole team at one commit, with two setups |
-| Which reviewer got better or worse, or which two work well together? | Single reviewers. Cheaper, but leaves out the manager and the verifier |
+- **Whole teams**, to learn whether a change makes the review better. This is the normal choice.
+- **Single reviewers**, to learn which reviewer changed or which two work well together. Cheaper, but leaves out the manager and the verifier.
 
-`<version>` is the short commit of the Workflow repo whose review files are used. To test a change, commit it on any branch and use that commit. `python3 eval.py briefs <version>` copies those files to a new folder, called `<briefs>` below, without this eval in it.
+## Name the teams
+The human says which teams to compare, such as "old is main, new is my branch". Give each a name:
+```
+python3 eval.py team old main
+python3 eval.py team new my-branch
+```
+A team is whatever its commit says: how many reviewers, what each checks and which models they use. This eval never describes the structure, so a new kind of team needs no change here. The options say only how to start its manager:
+- `--provider`, `--model`, `--effort`: what the manager runs on. Default: `claude`, `claude-opus-5-6`, `medium`. To compare models, name two teams on the same commit.
+- `--allow-delegation`: the manager may start agents on other models through dom. Needed for a team that mixes models.
+
+The commit is fixed when you name the team, so commit the change first. Once a team has results, its name can't be reused.
 
 ## Run one reviewer on one case
-Do this for runs 1, 2 and 3.
+Do this for runs 1, 2 and 3. `<version>` is the short commit of the Workflow repo whose briefs are used, and `<briefs>` is the folder printed by `python3 eval.py briefs <version>`.
 
 1. `python3 eval.py prepare <case>` prints a new folder holding `code/`, `packet.md` and `spec.md`. Use a new folder for every run.
 2. Start a fresh reviewer with the setup's model and effort, working in `code/`. Its prompt is:
@@ -47,23 +54,22 @@ Do this for runs 1, 2 and 3.
    Then run `python3 eval.py check <file>`. Delete the run's folder.
 
 ## Run the whole team on one case
-Do this for runs 1, 2 and 3. It differs from a single reviewer only in these steps:
+Do this for runs 1, 2 and 3 of each team. `<briefs>` is the folder printed by `python3 eval.py briefs <team>`. It differs from a single reviewer only in these steps:
 
 1. `python3 eval.py prepare <case> --team` prints a new folder holding `code/`, `spec.md` and `dependencies.md`. The manager writes its own packet, as in a real review.
-2. Start one review manager through dom as in step 3 above, but with `cwd` set to `<folder>`, so that it can write its report there. It starts its own reviewers and verifier as sub-agents, on its own model. Its prompt is:
-   > You are the review manager for a code review. Read <briefs>/roles/review-manager.md and follow it, standalone, for round 1 only. The repository is <folder>/code, already checked out at the commit to review. The fixed point is its local branch `base`. The spec is <folder>/spec.md: the linked issue and the PR description. The review folder is <folder>. <folder>/dependencies.md says where dependencies are installed. Start every reviewer and the verifier as a fresh sub-agent with your own sub-agent tool, wait for them, and never do their work yourself. Nobody can answer questions, so decide and carry on. Work only from this repository, the files named here and the installed dependencies. Don't use GitHub or look elsewhere on this machine, and tell every sub-agent the same. Don't edit tracked files. After writing the report, reply with its verdict line, the `Tools check:` line of every sub-agent, and all findings in the report as a JSON list, each with `axis` (`correctness`, `spec` or `standards`, whichever fits), `severity`, `path`, `line`, `claim` and `evidence`.
+2. Start one review manager through dom as in step 3 above, with the provider, model, effort and `allow_delegation` in `teams/<team>.json`, and `cwd` set to `<folder>`, so that it can write its report there. Its prompt is the same for every team:
+   > You are the review manager for a code review. Read <briefs>/roles/review-manager.md and follow it, standalone, for round 1 only. The repository is <folder>/code, already checked out at the commit to review. The fixed point is its local branch `base`. The spec is <folder>/spec.md: the linked issue and the PR description. The review folder is <folder>. <folder>/dependencies.md says where dependencies are installed. Start every other agent the way those files say, on the models they name, or on your own model where they name none. Wait for them, and never do their work yourself. Nobody can answer questions, so decide and carry on. Work only from this repository, the files named here and the installed dependencies. Don't use GitHub or look elsewhere on this machine, and tell every sub-agent the same. Don't edit tracked files. After writing the report, reply with its verdict line, the `Tools check:` line of every sub-agent, what each sub-agent did and on which model, and all findings in the report as a JSON list, each with `axis` (`correctness`, `spec` or `standards`, whichever fits), `severity`, `path`, `line`, `claim` and `evidence`.
 3. Collect the log of **every** agent:
    - the manager: `dom logs <session-id> --raw`;
    - `claude` sub-agents: `~/.claude/projects/<the path of <folder>, with every character except letters and digits replaced by ->/<Claude session id>/subagents/*.jsonl`;
-   - `agy` sub-agents: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`, for each `conversationId` in the manager's own transcript.
+   - `agy` sub-agents: `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`, for each `conversationId` in the manager's own transcript;
+   - agents started through dom: `dom logs` as well.
 
-   The run failed if a reviewer or the verifier is missing, or if the verdict is `BLOCKED`. Repeat it.
+   Check them against the team's own files. The run failed if an agent is missing or ran on the wrong model, or if the verdict is `BLOCKED`. Repeat it.
 4. `python3 eval.py leakcheck <all logs> --folder <folder> --briefs <briefs>`. The two options stop it from flagging the run's own ledger, its spec and the review instructions.
-5. Compare the JSON with `<folder>/reviews/round-1.md`: the same findings, and nothing the verifier dropped. Save the result as above, with `duration_s` and `tokens` for the whole team, and keep the report next to it as `run-<n>.md`.
+5. Compare the JSON with `<folder>/reviews/round-1.md`: the same findings, and nothing the verifier dropped. Save the result as above, with `version` set to `team`, `setup` to the team's name (so `results/team/<team>/<case>/run-<n>.json`), and `duration_s` and `tokens` for the whole team, and keep the report next to it as `run-<n>.md`.
 
-**First time with a new structure:** do one run per team, check it, and only then start the rest. A valid first run counts as run 1.
-
-**A team with two model families** needs its own setup file, `allow_delegation: true`, and a sentence in the prompt saying which reviewer runs on which model through dom. Collect those logs with `dom logs` too.
+**First time with a new team:** do one run, check it, and only then start the rest. A valid first run counts as run 1.
 
 ## Match findings to known bugs
 1. `python3 eval.py pack <case>` collects unmatched findings without saying who made them.
@@ -75,11 +81,10 @@ Do this for runs 1, 2 and 3. It differs from a single reviewer only in these ste
 
 ## Score
 ```
+python3 eval.py score new --vs old                                                 # two whole teams
 python3 eval.py score <version>/correctness-opus                                   # one reviewer
 python3 eval.py score <version>/correctness-opus+correctness-opus                  # two looks, same family
 python3 eval.py score <version>/correctness-opus+correctness-neon --vs <version>/correctness-opus+correctness-opus
-python3 eval.py score <new>/team-opus --vs <old>/team-opus                         # a changed review team
-python3 eval.py score <version>/team-neon --vs <version>/team-opus                 # the same team on another model
 ```
 - A pair is scored from saved single runs, so it needs no new reviews.
 - Compare a team with a team. Against a single reviewer the score is unfair, because it counts the bugs of every axis.

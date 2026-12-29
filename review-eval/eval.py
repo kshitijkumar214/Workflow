@@ -64,10 +64,24 @@ def cmd_bundle(a):
     print(out)
 
 
+def cmd_team(a):
+    """Name a whole team to test: the commit that defines it, and what its review manager runs on."""
+    if not re.fullmatch(r"[\w.-]+", a.name):
+        die("use only letters, digits, '.', '_' and '-' in a team name")
+    if results("team", a.name):
+        die(f"{a.name} already has results: pick a new name")
+    commit = git("rev-parse", "--verify", f"{a.commit}^{{commit}}", cwd=HERE.parent)
+    save(DATA / "teams" / f"{a.name}.json", {"commit": commit, "provider": a.provider, "model": a.model,
+                                             "effort": a.effort, "allow_delegation": a.allow_delegation})
+    print(f"{a.name}: {commit[:12]}, manager on {a.provider} {a.model} {a.effort}")
+
+
 def cmd_briefs(a):
-    """Copy the review team's files at a commit to a new folder that doesn't show this eval, and print it."""
+    """Copy the workflow files of a team or commit to a new folder that doesn't show this eval, and print it."""
+    team = DATA / "teams" / f"{a.of}.json"
+    commit = load(team)["commit"] if team.exists() else a.of
     out = Path(tempfile.mkdtemp(prefix="workflow-"))
-    tar = subprocess.run(["git", "archive", a.commit, "workflow.md", "roles", "skills", "hosts", "guides"],
+    tar = subprocess.run(["git", "archive", commit, "--", ".", ":(exclude)review-eval", ":(exclude)README.md"],
                          cwd=HERE.parent, capture_output=True)
     if tar.returncode:
         die(tar.stderr.decode().strip())
@@ -360,9 +374,9 @@ def verdict(old, new):
 
 
 def cmd_score(a):
-    split_name = lambda x: x.split("/", 1) if "/" in x else die("write a team as <version>/<setup>[+<setup>]")
+    split_name = lambda x: x.split("/", 1) if "/" in x else ("team", x)
     teams = [split_name(t) for t in [a.team] + ([a.vs] if a.vs else [])]
-    axes = set().union(*(axes_of(t) for _, t in teams))
+    axes = set().union(*(AXES if v == "team" else axes_of(t) for v, t in teams))
     scores = [team_score(v, t, axes, a.split) for v, t in teams]
     for s in scores:
         show(s)
@@ -385,7 +399,10 @@ def main():
 
     case = (["case"], {})
     add("bundle", cmd_bundle, case, (["repo"], {}))
-    add("briefs", cmd_briefs, (["commit"], {}))
+    add("team", cmd_team, (["name"], {}), (["commit"], {}), (["--provider"], {"default": "claude"}),
+        (["--model"], {"default": "claude-opus-5-6"}), (["--effort"], {"default": "medium"}),
+        (["--allow-delegation"], {"action": "store_true"}))
+    add("briefs", cmd_briefs, (["of"], {}))
     add("prepare", cmd_prepare, case, (["--team"], {"action": "store_true"}), (["--allow-draft"], {"action": "store_true"}))
     add("check", cmd_check, (["files"], {"nargs": "+"}))
     add("leakcheck", cmd_leakcheck, (["files"], {"nargs": "+"}), (["--folder"], {}), (["--briefs"], {"action": "append"}))
