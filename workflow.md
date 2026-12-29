@@ -5,7 +5,7 @@ The steps are a minimum for process: an agent may do extra checks or lookups if 
 The human may not name a step, or may name it loosely. If a step clearly fits the request, use it.
 
 ### Hosts
-A host is the tool the workflows run in, such as Claude Code or Antigravity. Each host has a folder `hosts/<host>/`, next to this file, with a `host.md` that says how to start and message role agents, which model each role uses, and how to share HTML with the human. Read the `host.md` for the tool you are running in. Nothing outside `hosts/` depends on a particular host.
+A host is the tool the workflows run in, such as Claude Code or Antigravity. Each host has a folder `hosts/<host>/`, next to this file, with a `host.md` that says how to start and message role agents, which model each role uses, and how to share HTML with the human. Read the `host.md` for the tool you are running in. Inside bb (`BB_THREAD_ID` is set), that is `hosts/bb/host.md`, whichever agent tool the session runs on. Nothing outside `hosts/` depends on a particular host.
 
 ### Roles
 Role files live in `roles/`, next to this file.
