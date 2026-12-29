@@ -7,7 +7,7 @@ Measures how well the Review team finds known bugs, so a change to it can be cal
 - `~/.local/share/review-eval/` (or `$REVIEW_EVAL_DATA`), never in this repo: `answers/`, `repos/`, `results/`, `teams/`, `reviewers/`, `judgements/` and `labels/`.
 
 ## Rules
-1. **A human approves** every case's answers, and every batch of reviews before it starts. The human also picks the number of runs per case. The default is 3. Fewer cost less but make luck harder to rule out. Say how many reviewer or team runs that makes in all.
+1. **A human approves** every case's answers, and every batch of reviews before it starts. After that, carry on without them: see "Run unattended". The human also picks the number of runs per case. The default is 3. Fewer cost less but make luck harder to rule out. Say how many reviewer or team runs that makes in all.
 2. **Reviewers never learn that this is a test.** Never give them the answers, the case type, this folder, or a finding from another run.
 3. **Change one thing at a time**: the review team's files, or the model. Keep the judge, cases and effort the same.
 4. **Round 1 only.** Later rounds depend on the fixes made, so they aren't comparable.
@@ -84,9 +84,23 @@ Do this once per run of each team, numbered from 1. `<briefs>` is the folder pri
 1. `python3 eval.py pack <case>` collects unmatched findings without saying who made them.
 2. Give the pack to one fresh `claude-opus-5-6` agent on medium effort. The judge never changes between compared runs. If the human names another judge, match everything again with `pack --all`. Its prompt is:
    > Read <pack>. For each finding, decide which of the answers it describes, if any. A finding that reports several problems can match several answers. The same file isn't enough: the cause must match. Different wording is fine. Write a JSON object to <file> mapping every finding id to a list of answer ids, empty if none match.
-3. `python3 eval.py judged <case> <file>` stores the matches. For a new case, show the human a sample of them.
-4. `python3 eval.py unmatched <case>` lists findings that match nothing. **The human** decides on each: `label <case> wrong <id>` for a false alarm, or `label <case> real <id>` for a real problem the answers lack.
-5. For each real one, add it to the answers (`bugs` if a good review must catch it, else `also_valid`), then run `pack --recheck` (`--all` if the judge's instructions changed) and judge again. Saved reviews are rescored without new ones.
+3. `python3 eval.py judged <case> <file>` stores the matches.
+4. `python3 eval.py unmatched <case>` lists findings that match nothing. If there are any, save the list in a new folder from `prepare <case>` and give it to a fresh agent, separate from the judge, on the judge's model and effort. Start it like a single reviewer. Its prompt is:
+   > <list> holds code review findings about the repository in <folder>/code, whose changes are `git diff --merge-base base`. The spec is <folder>/spec.md. For each finding, read the code and decide: `real` if the problem exists and is worth telling the author, `wrong` if it is mistaken, can't happen, or was there before this change, `unsure` if you can't settle it from here. Check claims about dependencies in the installed source. Work only from this repository, the files named here and the installed dependencies. Don't use GitHub or look elsewhere on this machine. Write a JSON object to <file> mapping every finding id to {"label": "...", "reason": "<one sentence with the evidence>"}.
+5. Run `leakcheck` on its log, then `python3 eval.py checked <case> <file>`. `real` counts neither for nor against a reviewer, `wrong` is a false alarm. If an `unsure` one could change the verdict, `score` says `NEEDS YOU`.
+6. Never change the answers yourself. At the end, suggest any `real` finding that a good review must catch. If the human agrees, add it to `bugs`, run `pack --recheck` (`--all` if the judge's instructions changed) and judge again. Do this for every team being compared.
+
+The human can overrule any decision with `label <case> wrong|real <id>`. Theirs always wins.
+
+## Run unattended
+Before starting, ask for everything at once: what to compare, the models, the number of runs, and when to add more runs. State the total number of runs and that failed ones are repeated. One yes covers all of it, including matching and checking.
+
+Then don't stop for the human except when:
+- the same run fails or leaks twice;
+- `score` says `NEEDS YOU`;
+- a login or permission is missing, or a usage limit is reached. Finished runs are saved, so continue with the missing ones.
+
+Finish with one report: the scores and verdict, runs that were repeated and why, how many findings the agent decided (`unmatched <case> --decided`) with the ones most worth a second look, and suggested new bugs.
 
 ## Score
 ```

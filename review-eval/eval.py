@@ -9,7 +9,7 @@ AXES = ("correctness", "spec", "standards")
 SEVERITIES = ("Blocker", "Major", "Minor", "Nit")
 PROVIDERS = ("claude", "agy", "codex")
 EFFORTS = ("low", "medium", "high", "max")
-LABELS = ("wrong", "real")  # human labels for findings that match no answer
+LABELS = ("wrong", "real", "unsure")  # for findings that match no answer
 # Places an answer could leak from. A hit voids the run until someone has looked at it.
 LEAKS = [r"review-eval/(answers|results|judgements|labels)", r"workflow-runs", r"(clink|dom)-reviews",
          r"/reviews/(ledger|round-)", r"\bgh\s+(pr|issue|api)\b", r"api\.github\.com",
@@ -290,9 +290,19 @@ def verdicts(cid):
     return load(p) if p.exists() else {}
 
 
-def labels(cid):
+def agent_labels(cid):
+    p = DATA / "labels" / f"{cid}.agent.json"
+    return load(p) if p.exists() else {}
+
+
+def human_labels(cid):
     p = DATA / "labels" / f"{cid}.json"
     return load(p) if p.exists() else {}
+
+
+def labels(cid):
+    """Every decision so far. The human's wins over the checking agent's."""
+    return {**{k: x["label"] for k, x in agent_labels(cid).items()}, **human_labels(cid)}
 
 
 # --- judging ---------------------------------------------------------------
@@ -331,24 +341,41 @@ def cmd_judged(a):
     print(f"stored {len(new)} matches")
 
 
+def loose_findings(cid):
+    """Findings that match no answer, by id."""
+    v = verdicts(cid)
+    return {key(r, i): f for r in results(case=cid) for i, f in enumerate(r["findings"]) if v.get(key(r, i)) == []}
+
+
 def cmd_unmatched(a):
-    """List findings that match no answer, for a human to label."""
-    v, l = verdicts(a.case), labels(a.case)
-    for r in results(case=a.case):
-        for i, f in enumerate(r["findings"]):
-            k = key(r, i)
-            if v.get(k) == [] and k not in l:
-                print(f"{k}  {f['severity']}  {f['path']}:{f['line']}\n    {f['claim']}\n    {f['evidence']}\n")
+    """List findings that match no answer and have no decision, or with --decided, the checking agent's decisions."""
+    l, agent, human = labels(a.case), agent_labels(a.case), human_labels(a.case)
+    for k, f in sorted(loose_findings(a.case).items()):
+        if (k in agent and k not in human) if a.decided else k not in l:
+            print(f"{k}  {f['severity']}  {f['path']}:{f['line']}\n    {f['claim']}\n    {f['evidence']}")
+            print(f"    -> {agent[k]['label']}: {agent[k]['reason']}\n" if a.decided else "")
+
+
+def cmd_checked(a):
+    """Store the checking agent's {finding id: {"label": ..., "reason": ...}} file."""
+    new, asked = load(a.file), set(loose_findings(a.case)) - set(labels(a.case))
+    if set(new) != asked:
+        die(f"the agent skipped {sorted(asked - set(new))} and invented {sorted(set(new) - asked)}")
+    bad = [k for k, x in new.items() if not isinstance(x, dict) or x.get("label") not in LABELS or not x.get("reason")]
+    if bad:
+        die(f"needs a label {LABELS} and a reason: {bad}")
+    save(DATA / "labels" / f"{a.case}.agent.json", {**agent_labels(a.case), **new})
+    print(f"stored {len(new)} decisions")
 
 
 def cmd_label(a):
-    v = verdicts(a.case)
+    """Store the human's decision on findings that match no answer."""
     for i in a.ids:
-        if v.get(i) != []:
+        if i not in loose_findings(a.case):
             die(f"{i} is not an unmatched finding of {a.case}")
-    save(DATA / "labels" / f"{a.case}.json", {**labels(a.case), **{i: a.label for i in a.ids}})
+    save(DATA / "labels" / f"{a.case}.json", {**human_labels(a.case), **{i: a.label for i in a.ids}})
     if a.label == "real":
-        print("Now add the bug to the answers, then run pack --recheck and judge again.")
+        print("If a good review must catch it, add it to the answers, then run pack --recheck and judge again.")
 
 
 # --- scoring ---------------------------------------------------------------
@@ -376,7 +403,8 @@ def team_score(version, team, axes, split, n_runs):
                     die(f"{version}/{s}/{c}/run-{r['run']} has {len(missing)} findings not matched yet: run pack")
                 loose = [k for k in ks if not v[k]]
                 waiting += sum(k not in l for k in loose)
-                runs[s, r["run"], c] = ({b for k in ks for b in v[k]}, sum(l.get(k) == "wrong" for k in loose))
+                runs[s, r["run"], c] = ({b for k in ks for b in v[k]}, sum(l.get(k) == "wrong" for k in loose),
+                                        sum(l.get(k) == "unsure" for k in loose))
     numbers = {s: range(1, n_runs + 1) for s in members}
     if len(set(members)) == 1:
         combos = [[(members[0], n) for n in ns] for ns in itertools.combinations(numbers[members[0]], len(members))]
@@ -389,7 +417,8 @@ def team_score(version, team, axes, split, n_runs):
     bugs = [(c, b) for c in cases for b in answers_of(c)["bugs"] if set(b["kinds"]) & set(axes)]
     caught = [{(c, b["id"]) for c, b in bugs if any(b["id"] in runs[s, n, c][0] for s, n in combo)} for combo in combos]
     alarms = [sum(runs[s, n, c][1] for s, n in combo for c in cases) / len(cases) for combo in combos]
-    return {"name": f"{version}/{team}", "cases": len(cases), "bugs": bugs, "samples": len(combos),
+    unsure = [sum(runs[s, n, c][2] for s, n in combo for c in cases) / len(cases) for combo in combos]
+    return {"name": f"{version}/{team}", "unsure": unsure, "cases": len(cases), "bugs": bugs, "samples": len(combos),
             "caught": [len(x) for x in caught], "alarms": alarms, "waiting": waiting,
             "rate": {(c, b["id"]): sum((c, b["id"]) in x for x in caught) / len(caught) for c, b in bugs}}
 
@@ -403,8 +432,10 @@ def show(s):
     print(f"{s['name']}  ({s['cases']} PRs, {s['samples']} samples)")
     print(f"  Bugs caught:         {m(s['caught']):.1f} of {len(s['bugs'])}  (range {min(s['caught'])}-{max(s['caught'])})")
     print(f"  False alarms per PR: {m(s['alarms']):.1f}  (range {min(s['alarms']):.1f}-{max(s['alarms']):.1f})")
+    if any(s["unsure"]):
+        print(f"  Uncertain per PR:    {m(s['unsure']):.1f}  (would be extra false alarms if they are wrong)")
     if s["waiting"]:
-        print(f"  Not final: {s['waiting']} unmatched findings still need a human label")
+        print(f"  Not final: {s['waiting']} unmatched findings have no decision yet")
 
 
 def verdict(old, new, n_runs):
@@ -415,7 +446,7 @@ def verdict(old, new, n_runs):
     up = lambda x: x >= 1 and x > spread(old["caught"])
     louder = lambda x: x >= 0.5 and x > spread(old["alarms"])
     if old["waiting"] or new["waiting"]:
-        return "NOT FINAL: label the unmatched findings first"
+        return "NOT FINAL: some unmatched findings have no decision yet"
     early = "" if n_runs >= 3 else f"EARLY ({n_runs} run{'s' * (n_runs > 1)} per PR, so this may be luck) - "
     if up(-d):
         return early + "WORSE: it catches fewer bugs"
@@ -424,6 +455,15 @@ def verdict(old, new, n_runs):
     if louder(f):
         return early + "WORSE: about the same bugs, more false alarms"
     return early + ("BETTER: about the same bugs, fewer false alarms" if louder(-f) else "NO CLEAR DIFFERENCE")
+
+
+def safe_verdict(old, new, n_runs):
+    """The verdict, unless it changes with how the uncertain findings turn out."""
+    worst = lambda s: {**s, "alarms": [x + y for x, y in zip(s["alarms"], s["unsure"])]}
+    found = {verdict(o, n, n_runs) for o in (old, worst(old)) for n in (new, worst(new))}
+    if len(found) > 1:
+        return "NEEDS YOU: the uncertain findings decide this. It could be:\n  " + "\n  ".join(sorted(found))
+    return found.pop()
 
 
 def cmd_score(a):
@@ -437,7 +477,7 @@ def cmd_score(a):
     for c, b in scores[0]["bugs"]:
         print(f"  {c} {b['id']}: " + "  vs  ".join(f"{s['rate'][c, b['id']]:.0%}" for s in scores) + f"  {b['title']}")
     if a.vs:
-        print(f"\n{scores[0]['name']} against {scores[1]['name']}: {verdict(scores[1], scores[0], a.runs)}")
+        print(f"\n{scores[0]['name']} against {scores[1]['name']}: {safe_verdict(scores[1], scores[0], a.runs)}")
 
 
 def main():
@@ -462,7 +502,8 @@ def main():
     add("leakcheck", cmd_leakcheck, (["files"], {"nargs": "+"}), (["--folder"], {}), (["--briefs"], {"action": "append"}))
     add("pack", cmd_pack, case, (["--recheck"], {"action": "store_true"}), (["--all"], {"action": "store_true"}))
     add("judged", cmd_judged, case, (["file"], {}))
-    add("unmatched", cmd_unmatched, case)
+    add("unmatched", cmd_unmatched, case, (["--decided"], {"action": "store_true"}))
+    add("checked", cmd_checked, case, (["file"], {}))
     add("label", cmd_label, case, (["label"], {"choices": LABELS}), (["ids"], {"nargs": "+"}))
     add("score", cmd_score, (["team"], {}), (["--vs"], {}),
         (["--split"], {"choices": ("practice", "final"), "default": "practice"}),
