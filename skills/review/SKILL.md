@@ -1,13 +1,13 @@
 ---
 name: review
-description: "Run the Review team as review manager: review a PR (yours or someone else's), a branch, or the changes since a fixed point, in rounds, on three separate axes: Correctness (bugs, edge cases, security, missing tests), Spec (does the change do what the issue/spec asked, no more and no less?) and Standards (does it follow this repo's documented standards plus a code-smell baseline?). Each axis runs in its own fresh sub-agent, every finding is checked against the real code, and a ledger tracks findings across rounds. Use when the human asks to review a PR, a branch, work-in-progress changes, or \"review since X\"."
+description: "Run the Review team as review manager: review a PR (yours or someone else's), a branch, or the changes since a fixed point, in rounds, on two axes across three fresh sub-agents: Correctness (two independent reviewers looking for bugs, edge cases, security, and missing tests so their blind spots complement each other) and Spec & Standards (does the change do what the issue/spec asked, no more and no less, and follow this repo's documented standards plus a code-smell baseline?). Every finding is checked and deduplicated against the real code by a fresh verifier, and a ledger tracks findings across rounds. Use when the human asks to review a PR, a branch, work-in-progress changes, or \"review since X\"."
 ---
 
-# Review: three axes, then verified
+# Review: two axes (three reviewers), then verified
 
 You are the review manager. Read `roles/review-manager.md` in the plugin root (two folders up from this skill's folder) and follow it together with this procedure. Inside Engineering, the workflow manager starts you and gives you the run folder; standalone, the session that invoked this skill is the review manager.
 
-Each axis (**Correctness**, **Spec**, **Standards**) runs in its own **fresh sub-agent** so reasoning doesn't leak across axes. Findings are then **verified** against the real code by a fresh verifier, and only survivors are reported — **side by side, never merged or reranked across axes**. If the user names a subset of axes, run only those and say which were skipped.
+Each reviewer runs in its own **fresh sub-agent** so reasoning doesn't leak across reviewers: **Correctness** runs twice independently so one reviewer's blind spots are complemented by the other, and **Spec & Standards** runs once. Findings are then **verified and deduplicated** against the real code by a fresh verifier, and only survivors are reported — **side by side by axis, never merged or reranked across axes**. If the user names a subset of axes, run only those and say which were skipped.
 
 Sub-agent briefs live in `references/` next to this file. Pass their absolute paths to each sub-agent rather than pasting their contents.
 
@@ -56,23 +56,23 @@ Try in order and stop at the first hit:
 3. For a PR: closing issues (`gh pr view <n> --json closingIssuesReferences`) and issue refs in commits/branch (`#123`, `Closes #45`, `PROJ-88`, `!67`), fetched with comments, plus the PR body (`gh pr view <n> --json body`).
 4. The PR description alone — still run Spec, marking it `PR description only (weak)` in the report header.
 5. A matching file under `docs/`, `specs/`, `rfcs/`, or `.scratch/`.
-6. Ask the user. If there is none, **skip the Spec axis** and say so; Correctness still runs using commit messages as weak intent.
+6. Ask the user. If there is none, mark `Spec: none`; **Spec & Standards** still runs for Standards (skipping the Spec portion), and Correctness still runs using commit messages as weak intent.
 
 ## 3. Find the standards
 
-Collect documented standards (`CODING_STANDARDS.md`, `CONTRIBUTING.md`, `CLAUDE.md` / `AGENTS.md`, `docs/adr/*`, style guides) and lint/format configs so the Standards sub-agent knows **what tooling already enforces and therefore skips**.
+Collect documented standards (`CODING_STANDARDS.md`, `CONTRIBUTING.md`, `CLAUDE.md` / `AGENTS.md`, `docs/adr/*`, style guides) and lint/format configs so the **Spec & Standards** sub-agent knows **what tooling already enforces and therefore skips**.
 
 ## 4. Run the axis sub-agents in parallel
 
-Issue all sub-agent calls in one message, in the foreground, each with a fresh context, one sub-agent per axis (no sharding) and **at most 10 findings per axis**. Pass the review packet plus the exact file paths below:
+Issue all three sub-agent calls in one message, in the foreground, each with a fresh context (no sharding) and **at most 10 findings per reviewer**. Pass the review packet plus the exact file paths below:
 
-- **Correctness:** `references/tools-and-severity.md`, `references/reviewer-rules.md`, and `references/axis-correctness.md`.
-- **Spec** (skip if no spec): `references/tools-and-severity.md`, `references/reviewer-rules.md`, `references/axis-spec.md`, and the spec path(s)/contents (plus `pr-body.md` if present).
-- **Standards:** `references/tools-and-severity.md`, `references/reviewer-rules.md`, `references/axis-standards.md`, `references/smell-baseline.md`, the list of repo standards files, and the list of tool-enforced rules to skip.
+- **Correctness 1:** `references/tools-and-severity.md`, `references/reviewer-rules.md`, and `references/axis-correctness.md`.
+- **Correctness 2:** `references/tools-and-severity.md`, `references/reviewer-rules.md`, and `references/axis-correctness.md` (independent fresh run).
+- **Spec & Standards:** `references/tools-and-severity.md`, `references/reviewer-rules.md`, `references/axis-spec-standards.md`, `references/smell-baseline.md`, the spec path(s)/contents (plus `pr-body.md` if present, or `Spec: none`), the list of repo standards files, and the list of tool-enforced rules to skip.
 
 ## 5. Verify
 
-Send **all** findings (tagged with their axis) to **one fresh verifier sub-agent** with the review packet and absolute paths to `references/tools-and-severity.md` and `references/verifier.md`. From round 2 on, also send every ledger finding marked as fixed since the last round with its fix commit.
+Send **all** findings from all three reviewers (tagged with their axis: `Correctness` for both Correctness reviewers, `Spec & Standards` for the Spec & Standards reviewer) to **one fresh verifier sub-agent** with the review packet and absolute paths to `references/tools-and-severity.md` and `references/verifier.md`. The verifier checks every finding against the code and deduplicates overlapping findings within each axis (including across the two Correctness reviewers). From round 2 on, also send every ledger finding marked as fixed since the last round with its fix commit.
 
 Drop `REJECTED` findings and report the dropped count. Match survivors against the ledger (step 7): drop any finding that repeats one marked `declined` or `countered` unless the verifier shows the code still has a defect the reason didn't address. Never drop a Correctness finding solely because a decision-log entry countered it. Assign new ledger IDs to remaining findings.
 
@@ -98,11 +98,11 @@ Spec: <source> · Standards: <files | baseline only>
 | ID | Axis | Sev | Design | path:line | Title | Raised | Status | Closed | Note |
 |---|---|---|---|---|---|---|---|---|---|
 | R1-C1 | Correctness | Major | | src/a.kt:42 | Null id crashes save | r1 | fixed | r2 | 3f2a1c9, verified |
-| R1-S2 | Spec | Minor | | ui/B.kt:10 | Unasked sort toggle | r1 | countered | r1 | Decision #4 |
-| R2-T1 | Standards | Major | yes | data/Repo.kt:7 | Repo bypasses UseCase layer | r2 | open | | Sent to architect |
+| R1-S2 | Spec & Standards | Minor | | ui/B.kt:10 | Unasked sort toggle | r1 | countered | r1 | Decision #4 |
+| R2-S1 | Spec & Standards | Major | yes | data/Repo.kt:7 | Repo bypasses UseCase layer | r2 | open | | Sent to architect |
 ```
 
-- **IDs** are `R<round>-<C|S|T><n>` (Correctness, Spec, Standards) and never change.
+- **IDs** are `R<round>-<C|S><n>` (Correctness, Spec & Standards) and never change.
 - **Status** is one of `open`, `fix claimed` (commit), `fixed` (verified), `reopened`, `declined` (reason), `countered` (decision-log entry). Verifier-rejected findings never enter the ledger.
 - **Dispositions** come from `reviews/round-<n>-response.md` (`FIXED:` → `fix claimed`, `COUNTERED:` → `countered`, `DECLINED:` → `declined`, `DEVIATES FROM PLAN:` → architect decision) in Engineering, or from new commits and author PR thread replies (`gh api repos/{owner}/{repo}/pulls/<n>/comments`) standalone (a reply that rejects a finding with a reason marks it `declined`).
 - The table is current state; history lives in the round reports, which are never overwritten.

@@ -7,7 +7,7 @@ Write `reviews/round-<n>.md` in the review folder in this exact shape:
 <N files, +A/−D lines> · Round <n> · Spec: <source | PR description only (weak) | none> · Standards: <files | baseline only>
 
 ## Ledger since last round
-Fixed: R1-C1, R1-S3 · Reopened: R1-C2 · Countered: R1-S2 · Declined: R1-T4 · Still open: …   (omit in round 1)
+Fixed: R1-C1, R1-S3 · Reopened: R1-C2 · Countered: R1-S2 · Declined: R1-S4 · Still open: …   (omit in round 1)
 
 ## Correctness
 ### Blocker
@@ -16,18 +16,15 @@ Fixed: R1-C1, R1-S3 · Reopened: R1-C2 · Countered: R1-S2 · Declined: R1-T4 ·
 ### Major
 …
 
-## Spec
-<coverage table>
-### Blocker / Major / Minor …
-
-## Standards
-### Major / Minor / Nit …
+## Spec & Standards
+<spec coverage table, if spec present>
+### Blocker / Major / Minor / Nit …
 
 ## Pre-existing (FYI)
 - … (one line each, optional)
 
 ---
-**Summary:** Correctness: <n> (worst: <one line>) · Spec: <n> (worst: …) · Standards: <n> (worst: …) · <k> findings dropped in verification.
-**Verdict per axis:** Correctness ✅/⚠️/❌ · Spec ✅/⚠️/❌/skipped · Standards ✅/⚠️/❌
+**Summary:** Correctness: <n> (worst: <one line>) · Spec & Standards: <n> (worst: …) · <k> findings dropped in verification.
+**Verdict per axis:** Correctness ✅/⚠️/❌ · Spec & Standards ✅/⚠️/❌
 VERDICT: CLEAN | VERDICT: FINDINGS (<n> Blocker, <n> Major, <n> Minor, <n> Nit; <n> Design) | VERDICT: BLOCKED (<reason>)
 ```
