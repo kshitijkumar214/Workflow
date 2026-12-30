@@ -12,7 +12,7 @@ For each finding, open the cited code and decide:
 - **PLAUSIBLE**: it is likely real, but it depends on something you can't see (runtime config, an external service). Say what would settle it.
 - **REJECTED**: the code doesn't say that, the case is already handled elsewhere, the finding is pre-existing, or tooling enforces it. Give the reason in one line.
 
-You may lower a severity. Raise one only with new evidence. Merge exact duplicates **within** an axis. Do not move findings between axes and do not rank across axes.
+You may lower a severity. Raise one only with new evidence. Merge exact duplicates **within** an axis (including overlapping findings from the two Correctness reviewers, keeping the stronger evidence). Do not move findings between axes and do not rank across axes.
 For claims about dependency, framework or platform behaviour, verify locally against installed package source, bytecode, or SDK/schema definitions before deciding; do not rely on memory or mark locally checkable behaviour `PLAUSIBLE`.
 
 ## Verifying fixes (round 2+)
