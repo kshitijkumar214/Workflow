@@ -1,0 +1,19 @@
+{
+  "case": "clink-50",
+  "project": "Clink",
+  "base": "8ec86842464219c2ed974d6540181fd168a607df",
+  "head": "102e75a782f53a37253ff476fe119116ca8db33d",
+  "dependencies": [
+    "androidx.biometric 1.1.0: /data/home/.gradle/caches/modules-2/files-2.1/androidx.biometric/biometric/1.1.0",
+    "androidx.fragment 1.9.2: /data/home/.gradle/caches/modules-2/files-2.1/androidx.fragment/fragment/1.9.2",
+    "Android SDK: /data/home/Android/Sdk (run Gradle as `ANDROID_HOME=/data/home/Android/Sdk flock /data/tmp/gradle.lock bash ./gradlew --no-daemon`: the machine has room for one build at a time)"
+  ],
+  "standards": [
+    "AGENTS.md",
+    "README.md"
+  ],
+  "tool_enforced": [
+    "Kotlin compiler errors; no linter or formatter is configured"
+  ],
+  "excluded": []
+}

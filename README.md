@@ -63,6 +63,7 @@ roles/               one instruction file per role
 skills/              entry-point skills that start each workflow
 hosts/               one folder per tool the workflows run in (Claude Code, Antigravity): install, agents, models
 guides/              shared guides roles read, such as the planning lens
+review-eval/         measures how well the Review team finds known bugs (see its RUN.md)
 .claude-plugin/      Claude Code plugin and marketplace manifests
 .antigravity-plugin/ Antigravity plugin manifest
 ```

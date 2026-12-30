@@ -1,0 +1,19 @@
+{
+  "case": "dom-13",
+  "project": "Dom",
+  "base": "9a59befc03ecef43093e5a2ce3a22b6e46c55fed",
+  "head": "f3d0e6fe0d1fb7fc0a5f4d45214d8012ff50234f",
+  "dependencies": [
+    "MCP Go SDK 1.9.1: /data/home/go/pkg/mod/github.com/modelcontextprotocol/go-sdk@v1.9.1",
+    "Other Go modules: /data/home/go/pkg/mod"
+  ],
+  "standards": [
+    "README.md"
+  ],
+  "tool_enforced": [
+    "gofmt",
+    "go vet",
+    "Go compiler errors"
+  ],
+  "excluded": []
+}
