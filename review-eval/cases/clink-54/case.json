@@ -1,0 +1,19 @@
+{
+  "case": "clink-54",
+  "project": "Clink",
+  "base": "a53198a27ebeadd80f9c1667b2863abf1aecd559",
+  "head": "8be6e7be33b25f23905772c84cbd895975fa7905",
+  "dependencies": [
+    "Compose Material 3: /data/home/.gradle/caches/modules-2/files-2.1/androidx.compose.material3",
+    "Navigation Compose: /data/home/.gradle/caches/modules-2/files-2.1/org.jetbrains.androidx.navigation",
+    "Android SDK: /data/home/Android/Sdk (run Gradle as `ANDROID_HOME=/data/home/Android/Sdk flock /data/tmp/gradle.lock bash ./gradlew --no-daemon`: the machine has room for one build at a time)"
+  ],
+  "standards": [
+    "AGENTS.md",
+    "README.md"
+  ],
+  "tool_enforced": [
+    "Kotlin compiler errors; no linter or formatter is configured"
+  ],
+  "excluded": []
+}

@@ -12,7 +12,7 @@ Four workflows, defined in [workflow.md](workflow.md):
   - **Council-arch** reviews the plan adversarially, on a different model family so its blind spots don't match the architect's.
   - **Developer** implements the approved plan exactly: nothing more, nothing less.
   - The **Review team** reviews each round of the code (see Review below).
-- **Review**: change → reviewed in rounds until nothing blocking is left. Engineering uses it for its review loop, and you can run it on its own for any PR, including someone else's with only its description. A *review manager* stays the same agent for the whole run, keeps a ledger of every finding across rounds, and never sees the plan or the decision log. Each round it starts fresh sub-agents for three separate axes (Correctness, Spec, Standards), and then one verifier that checks every finding against the code.
+- **Review**: change → reviewed in rounds until nothing blocking is left. Engineering uses it for its review loop, and you can run it on its own for any PR, including someone else's with only its description. A *review manager* stays the same agent for the whole run, keeps a ledger of every finding across rounds, and never sees the plan or the decision log. Each round it starts three fresh reviewer sub-agents across two axes (two independent Correctness reviewers and one Spec & Standards reviewer), and then one verifier that checks and deduplicates every finding against the code.
 - **Blackbox**: completed run → post-merge audit. Runs in a fresh session on demand to inspect the run folder, PR/CI history, and human hindsight for stage escapes, shared blind spots at human gates, and trust signals across runs.
 
 Each role gets only the files its step needs. Decisions not covered by the requirements go into an append-only decision log, so later steps don't drift.
@@ -65,6 +65,7 @@ roles/               one instruction file per role
 skills/              entry-point skills that start each workflow
 hosts/               one folder per tool the workflows run in (Claude Code, Antigravity, bb): install, agents, models
 guides/              shared guides roles read, such as the planning lens
+review-eval/         measures how well the Review team finds known bugs (see its RUN.md)
 .claude-plugin/      Claude Code plugin and marketplace manifests
 .antigravity-plugin/ Antigravity plugin manifest
 ```

@@ -114,7 +114,7 @@ The architect and council-arch use different model families so their blind spots
    1. Developer
 4. Review (see Review)
    1. Review manager
-   2. Correctness, Spec and Standards reviewers, and the verifier
+   2. Two Correctness reviewers, one Spec & Standards reviewer, and the verifier
 
 ### Review
 Refers to the workflow of reviewing a change in rounds until no Blocker, Major or Design finding is open. It runs inside Engineering (step 8) or on its own for any PR, branch or ref, including someone else's PR with only its description as the spec.
@@ -123,13 +123,13 @@ The procedure is `skills/review/SKILL.md`. Standalone, start it with `/workflow:
 
 #### Team
 1. Review manager: follows the procedure, keeps the ledger, and reports one verdict per round. Kept for the whole run, like the architect; see `roles/review-manager.md` for role boundaries.
-2. Correctness, Spec and Standards reviewers, and the verifier: fresh sub-agents the review manager starts every round. The axis reviewers never see the ledger.
+2. Two Correctness reviewers, one Spec & Standards reviewer, and the verifier: fresh sub-agents the review manager starts every round. The two Correctness reviewers run independently so their blind spots complement each other. The axis reviewers never see the ledger.
 
 #### Steps for one round
 1. Pin the fixed point (round 1 only), build the review packet, and find the spec and standards.
 2. Record what happened since the last round in the ledger.
-3. Run the three axis reviewers in parallel, at most 10 findings each.
-4. One verifier checks every finding against the code, and confirms or reopens the fixes claimed since the last round.
+3. Run the three axis reviewers in parallel (two Correctness, one Spec & Standards), at most 10 findings each.
+4. One verifier checks every finding against the code, deduplicates within each axis (including across the two Correctness reviewers), and confirms or reopens the fixes claimed since the last round.
 5. Match survivors against the ledger, give them IDs, write `reviews/round-<n>.md`, update `reviews/ledger.md`, and end with the verdict line.
 
 #### Where it runs
